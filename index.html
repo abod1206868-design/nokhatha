@@ -1,251 +1,880 @@
 
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#071e30">
+<link rel="manifest" href="manifest.json">
+<title>نوخذة | NOKHATHA 3.2</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#071e30;color:#e8f6ff;font:15px system-ui}
+main{max-width:1100px;margin:auto;padding:10px}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 4px}
+h1{margin:0;color:#65e2dd;font-size:29px}
+h2{font-size:21px;margin:10px 0}
+small{color:#a8c5d4}
+button,select{background:#17445b;color:white;border:0;border-radius:12px;padding:11px;font:inherit;cursor:pointer}
+button.active{background:#65e2dd;color:#071e30}
+.controls{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+#status,#gridStatus{font-size:12px;color:#9bdedc}
+#map{height:65dvh;min-height:360px;border-radius:14px;background:#102f43;direction:ltr}
+.leaflet-tile-pane{filter:brightness(.85) saturate(.8)}
+.overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+.station{background:#092536;color:white;border:1px solid #65e2dd;border-radius:12px;text-align:center;font:12px system-ui;white-space:nowrap;padding:3px 5px}
+.leaflet-tooltip{background:#102f43;color:white;border:0}
+.legend{height:10px;border-radius:8px;background:linear-gradient(90deg,#438dff,#36d9c5,#65dc57,#ff9b42);margin-top:5px}
+.legendlabels{display:flex;justify-content:space-between;direction:ltr;font-size:11px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.tile,section{background:#102f43;border-radius:15px;padding:13px;margin-bottom:10px}
+.tile strong{display:block;font-size:25px;color:#65e2dd;margin:8px 0}
+#mapsection{padding:0;background:transparent}
+#mapsection.expanded{position:fixed;inset:0;background:#071e30;z-index:9999;overflow:auto;padding:8px}
+#mapsection.expanded #map{height:78dvh}
+input[type=range]{width:100%;accent-color:#65e2dd;direction:ltr}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+td,th{padding:10px;border-bottom:1px solid #315367;text-align:center}
+#chart{width:100%;height:150px}
+.warn{color:#ffdc9b;font-size:12px}
+footer{font-size:12px;color:#a8c5d4}
+a{color:#65e2dd}
+</style>
+</head>
+
+<body>
+<main>
+
+<header>
+<div>
+<h1>⚓ نوخذة</h1>
+<small>NOKHATHA 3.2 • الخليج العربي</small>
+</div>
+<button onclick="locate()">◎ موقعي</button>
+</header>
+
+<h2 id="placeName">أبوظبي - الساحل</h2>
+<p id="status">جاري تحميل البيانات...</p>
+
+<div class="controls">
+<select id="places" onchange="pick()">
+<option value="24.55,54.30">أبوظبي - الساحل</option>
+<option value="25.16,52.88">داس</option>
+<option value="25.00,53.08">زركوه</option>
+<option value="24.50,52.30">دلما</option>
+<option value="24.10,51.78">السلع</option>
+<option value="24.13,53.48">المرفأ</option>
+<option value="24.20,52.62">جبل الظنة</option>
+<option value="25.27,55.20">دبي</option>
+<option value="25.95,50.65">البحرين</option>
+<option value="25.40,51.65">قطر</option>
+<option value="29.40,48.10">الكويت</option>
+<option value="26.55,50.20">الدمام</option>
+<option value="23.70,58.65">مسقط</option>
+</select>
+<button onclick="load()">↻ تحديث</button>
+</div>
+
+<section id="mapsection">
+
+<div class="controls">
+<button id="windBtn" class="active" onclick="setLayer('wind')">الرياح</button>
+<button id="waveBtn" onclick="setLayer('wave')">الأمواج</button>
+<button onclick="gulf()">الخليج</button>
+<button onclick="showTide()">المد والجزر</button>
+</div>
+
+<div class="controls">
+<button id="expandBtn" onclick="expand()">⛶ ملء الشاشة</button>
+<button onclick="saveFavorite()">☆ حفظ الموقع</button>
+<button onclick="favorites()">المفضلة</button>
+</div>
+
+<div id="map"></div>
+
+<div class="legend"></div>
+<div class="legendlabels" id="legend">
+<span>0</span><span>10</span><span>20</span><span>30+ kt</span>
+</div>
+
+<small>طبقات توقعات نموذجية تقريبية وليست رصداً مباشراً.</small>
+
+<section style="margin-top:10px">
+توقيت التوقعات: <span id="hourLabel">الآن</span>
+<input id="hour" type="range" min="0" max="48" step="3" value="0">
+<div class="controls">
+<button onclick="refreshField()">↻ تحديث الطبقة</button>
+<button id="playBtn" onclick="play()">▶ تشغيل التوقعات</button>
+</div>
+<div id="gridStatus"></div>
+</section>
+
+</section>
+
+<div class="grid" id="details">
+<div class="tile">سرعة الرياح<strong id="wind">—</strong><span id="dir">—</span></div>
+<div class="tile">ارتفاع الموج<strong id="wave">—</strong><span id="wdir">—</span></div>
+<div class="tile">هبات الرياح<strong id="gust">—</strong><small>عقدة</small></div>
+<div class="tile">حالة القمر<strong id="moon">—</strong><span id="illum">—</span></div>
+</div>
+
+<section id="tideSection">
+<h3>المد والجزر</h3>
+<p id="tide">—</p>
+<canvas id="chart" width="600" height="150"></canvas>
+<small>توقع مستوى سطح البحر، وليس جدول مد وجزر ملاحي معتمداً.</small>
+</section>
+
+<section>
+<h3>التوقعات البحرية • كل 3 ساعات</h3>
+<div class="scroll">
+<table>
+<thead>
+<tr>
+<th>الوقت</th>
+<th>الرياح kt</th>
+<th>الهبات kt</th>
+<th>الموج م</th>
+</tr>
+</thead>
+<tbody id="forecast"></tbody>
+</table>
+</div>
+</section>
+
+<p class="warn">
+⚠️ لا تعتمد على البرنامج وحده لاتخاذ قرار الإبحار. راجع التحذيرات البحرية الرسمية.
+</p>
+
+<footer>
+المصادر:
+<a href="https://open-meteo.com/">Open-Meteo</a> •
+<a href="https://www.openstreetmap.org/">OpenStreetMap</a>
+• القمر: حساب تقريبي.
+</footer>
+
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
 <script>
-(function () {
-  const mapEl = document.getElementById('map');
+const $=id=>document.getElementById(id);
 
-  // إيقاف الرسم القديم
-  animate = function () {};
-  cv.style.display = 'none';
+let lat=24.55,lon=54.30;
+let layer='wind';
+let samples=[];
+let field=[];
+let particles=[];
+let requestId=0;
+let dataId=0;
+let nameId=0;
+let timer=null;
+let lastFrame=0;
+let paintKey='';
+let revision=0;
 
-  // رقم الإصدار
-  document.querySelector('header small').textContent =
-    'NOKHATHA 3.2 • الخليج العربي';
+const map=L.map('map').setView([26,53],6);
 
-  // إنشاء طبقتين مستقلتين
-  function createLayer(z) {
-    const c = document.createElement('canvas');
-    c.style.cssText =
-      'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:' + z;
-    mapEl.appendChild(c);
-    return c;
-  }
+L.tileLayer(
+'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+{
+maxZoom:18,
+attribution:'© OpenStreetMap contributors'
+}
+).addTo(map);
 
-  const colors = createLayer(410);
-  const flow = createLayer(420);
-  const cc = colors.getContext('2d');
-  const fc = flow.getContext('2d');
-  const buffer = document.createElement('canvas');
+function gulf(){
+map.fitBounds([[23,47.5],[30.5,59.5]]);
+}
 
-  let field = [];
-  let dots = [];
-  let cache = '';
-  let width = 0;
-  let height = 0;
-  let previous = 0;
+gulf();
 
-  function reset() {
-    width = mapEl.clientWidth;
-    height = mapEl.clientHeight;
+const selected=L.circleMarker([lat,lon],{
+radius:7,color:'#ffffff',
+fillColor:'#00e8df',fillOpacity:1
+}).addTo(map);
 
-    colors.width = flow.width = width;
-    colors.height = flow.height = height;
+const stations=[];
 
-    cache = '';
-    dots = [];
-  }
+for(const opt of $('places').options){
+const xy=opt.value.split(',').map(Number);
 
-  map.on('resize moveend zoomend', reset);
-  reset();
+const marker=L.marker(xy,{
+icon:L.divIcon({
+className:'station',
+html:'•',
+iconSize:[20,20],
+iconAnchor:[10,10]
+})
+}).addTo(map);
 
-  function vector(x, y) {
-    let u = 0, v = 0, speed = 0, total = 0;
+marker.bindTooltip(opt.textContent);
 
-    for (const s of field) {
-      const dx = x - s.x;
-      const dy = y - s.y;
-      const w = 1 / (400 + dx * dx + dy * dy);
+stations.push({
+marker,xy,name:opt.textContent
+});
 
-      u += s.u * w;
-      v += s.v * w;
-      speed += s.speed * w;
-      total += w;
-    }
+marker.on('click',()=>{
+$('places').value=opt.value;
+pick();
+});
+}
 
-    return total
-      ? [u / total, v / total, speed / total]
-      : [0, 0, 0];
-  }
+const colorCanvas=document.createElement('canvas');
+const windCanvas=document.createElement('canvas');
 
-  function updateField() {
-    const active =
-      layer === 'wind' ? samples : waveSamples;
+colorCanvas.className='overlay';
+windCanvas.className='overlay';
 
-    const stamp = new Date(
-      Date.now() + Number($('hour').value) * 3600000
-    ).toISOString().slice(0, 13) + ':00';
+colorCanvas.style.zIndex=410;
+windCanvas.style.zIndex=420;
 
-    const center = map.getCenter();
+$('map').append(colorCanvas,windCanvas);
 
-    const key = [
-      layer, stamp, center.lat, center.lng,
-      map.getZoom(), width, height,
-      gridSeq, active.length,
-      active[0]?.h?.time?.[0]
-    ].join('|');
+const cc=colorCanvas.getContext('2d');
+const wc=windCanvas.getContext('2d');
 
-    if (key === cache && paintKey !== '') return;
-    cache = key;
-    paintKey = key;
+let W=0,H=0;
 
-    field = [];
+function resize(){
+W=$('map').clientWidth;
+H=$('map').clientHeight;
 
-    for (const s of active) {
-      if (!s.h?.time) continue;
+colorCanvas.width=windCanvas.width=W;
+colorCanvas.height=windCanvas.height=H;
 
-      const i = s.h.time.indexOf(stamp);
-      if (i < 0) continue;
+particles=[];
+paintKey='';
+}
 
-      const speed = layer === 'wind'
-        ? s.h.wind_speed_10m?.[i]
-        : s.h.wave_height?.[i];
+map.on('resize moveend zoomend',resize);
+map.on('move',()=>{paintKey=''});
+resize();
 
-      const dir = layer === 'wind'
-        ? s.h.wind_direction_10m?.[i]
-        : s.h.wave_direction?.[i];
+async function get(url){
+const response=await fetch(url,{
+cache:'no-store'
+});
+if(!response.ok)throw Error('API error');
+return response.json();
+}
 
-      if (!Number.isFinite(speed) ||
-          !Number.isFinite(dir)) continue;
+function fmt(v,u=''){
+return Number.isFinite(v)
+? v.toFixed(1)+' '+u
+: 'غير متاح';
+}
 
-      const p = map.latLngToContainerPoint(s.p);
-      const r = dir * Math.PI / 180;
+function direction(d){
+if(!Number.isFinite(d))return '—';
 
-      field.push({
-        x: p.x,
-        y: p.y,
-        speed,
-        u: -Math.sin(r) * speed,
-        v: Math.cos(r) * speed
-      });
-    }
+return [
+'شمالية','شمالية شرقية',
+'شرقية','جنوبية شرقية',
+'جنوبية','جنوبية غربية',
+'غربية','شمالية غربية'
+][Math.round(d/45)%8]+' '+Math.round(d)+'°';
+}
 
-    cc.clearRect(0, 0, width, height);
-    fc.clearRect(0, 0, width, height);
+function lunar(){
+const f=((Date.now()-Date.UTC(2000,0,6,18,14))
+/86400000/29.530588853%1+1)%1;
 
-    if (!field.length || !width || !height) return;
+$('moon').textContent=[
+'🌑 محاق','🌒 هلال متزايد',
+'🌓 تربيع أول','🌔 أحدب متزايد',
+'🌕 بدر','🌖 أحدب متناقص',
+'🌗 تربيع أخير','🌘 هلال متناقص'
+][Math.round(f*8)%8];
 
-    // تدرجات ألوان ناعمة
-    buffer.width = Math.max(1, Math.ceil(width / 6));
-    buffer.height = Math.max(1, Math.ceil(height / 6));
+$('illum').textContent=
+'إضاءة تقريبية '+Math.round(
+(1-Math.cos(f*2*Math.PI))*50
+)+'%';
+}
 
-    const bc = buffer.getContext('2d');
-    const im = bc.createImageData(
-      buffer.width, buffer.height
-    );
+async function namePoint(){
+const n=++nameId;
+$('placeName').textContent='نقطة مختارة';
 
-    for (let y = 0; y < buffer.height; y++) {
-      for (let x = 0; x < buffer.width; x++) {
-        const speed = vector(
-          x * width / buffer.width,
-          y * height / buffer.height
-        )[2];
+try{
+const r=await get(
+'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='
++lat+'&lon='+lon+'&accept-language=ar&zoom=12'
+);
 
-        const c = blend(
-          layer === 'wind' ? speed : speed * 15
-        );
+if(n!==nameId)return;
 
-        const i = (y * buffer.width + x) * 4;
+$('placeName').textContent=
+r.address?.suburb||
+r.address?.neighbourhood||
+r.address?.town||
+r.address?.city||
+r.name||
+'نقطة بحرية مختارة';
 
-        im.data[i] = c[0];
-        im.data[i + 1] = c[1];
-        im.data[i + 2] = c[2];
-        im.data[i + 3] = 115;
-      }
-    }
+}catch{}
+}
 
-    bc.putImageData(im, 0, 0);
-    cc.imageSmoothingEnabled = true;
-    cc.drawImage(buffer, 0, 0, width, height);
+function locate(){
+if(!navigator.geolocation){
+$('status').textContent='الموقع غير متاح';
+return;
+}
 
-    // منع تداخل مؤشرات المحطات
-    const occupied = [];
+navigator.geolocation.getCurrentPosition(p=>{
+lat=p.coords.latitude;
+lon=p.coords.longitude;
+$('places').selectedIndex=-1;
+namePoint();
+load();
+},()=>{
+$('status').textContent='اختر موقعاً بحرياً يدوياً';
+},{timeout:10000});
+}
 
-    for (const st of stations) {
-      const p = map.latLngToContainerPoint(st.xy);
+function pick(){
+nameId++;
+[lat,lon]=$('places').value.split(',').map(Number);
+$('placeName').textContent=$('places').selectedOptions[0].textContent;
+map.setView([lat,lon],8);
+load();
+}
 
-      const overlap = occupied.some(q =>
-        Math.hypot(q.x - p.x, q.y - p.y) < 48
-      );
+map.on('click',e=>{
+lat=e.latlng.lat;
+lon=e.latlng.lng;
+$('places').selectedIndex=-1;
+namePoint();
+load();
+});
 
-      const speed = vector(p.x, p.y)[2];
+async function load(){
+const n=++dataId;
+selected.setLatLng([lat,lon]);
 
-      st.m.setIcon(L.divIcon({
-        className: 'station',
-        html: overlap
-          ? '•'
-          : speed.toFixed(layer === 'wind' ? 0 : 1),
-        iconSize: null
-      }));
+$('status').textContent='جاري تحديث البيانات...';
 
-      if (!overlap) occupied.push(p);
-    }
+for(const id of ['wind','wave','gust','dir','wdir','tide']){
+$(id).textContent='—';
+}
 
-    $('legendlabels').innerHTML = layer === 'wind'
-      ? '<span>0</span><span>10</span><span>20</span><span>30+ kt</span>'
-      : '<span>0</span><span>0.67</span><span>1.33</span><span>2+ m</span>';
-  }
+$('forecast').innerHTML='';
+const ctx=$('chart').getContext('2d');
+ctx.clearRect(0,0,600,150);
 
-  function render(t) {
-    requestAnimationFrame(render);
+lunar();
 
-    if (t - previous < 35) return;
-    previous = t;
+const q='latitude='+lat+'&longitude='+lon+
+'&timezone=auto&forecast_days=7';
 
-    if (!width || !height) return;
+const [wr,mr]=await Promise.allSettled([
+get('https://api.open-meteo.com/v1/forecast?'+q+
+'&wind_speed_unit=kn&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=wind_speed_10m,wind_gusts_10m'),
 
-    updateField();
-    fc.clearRect(0, 0, width, height);
+get('https://marine-api.open-meteo.com/v1/marine?'+q+
+'&current=wave_height,wave_direction&hourly=wave_height,sea_level_height_msl')
+]);
 
-    if (!field.length) return;
+if(n!==dataId)return;
 
-    while (dots.length < 220) {
-      dots.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        age: Math.random() * 90
-      });
-    }
+const w=wr.value,m=mr.value;
 
-    fc.strokeStyle = 'rgba(255,255,255,0.85)';
-    fc.lineWidth = 1.5;
-    fc.lineCap = 'round';
+if(w?.current){
+$('wind').textContent=fmt(w.current.wind_speed_10m,'عقدة');
+$('gust').textContent=fmt(w.current.wind_gusts_10m);
+$('dir').textContent=direction(w.current.wind_direction_10m);
+}
 
-    for (const p of dots) {
-      const v = vector(p.x, p.y);
-      const magnitude = Math.hypot(v[0], v[1]);
+if(m?.current){
+$('wave').textContent=fmt(m.current.wave_height,'م');
+$('wdir').textContent=direction(m.current.wave_direction);
+}
 
-      if (magnitude < 0.05) continue;
+const times=w?.hourly?.time||m?.hourly?.time||[];
+const now=w?.current?.time||m?.current?.time||'';
 
-      const dx = v[0] / magnitude;
-      const dy = v[1] / magnitude;
+const lookup=new Map(
+(m?.hourly?.time||[]).map((t,i)=>[t,i])
+);
 
-      fc.beginPath();
-      fc.moveTo(p.x - dx * 17, p.y - dy * 17);
-      fc.lineTo(p.x, p.y);
-      fc.stroke();
+for(let i=0;i<times.length;i++){
+if(times[i]<now||i%3!==0)continue;
 
-      const step = layer === 'wind'
-        ? Math.min(4, magnitude * 0.18)
-        : Math.min(3, magnitude * 1.2);
+const tr=document.createElement('tr');
 
-      p.x += dx * step;
-      p.y += dy * step;
+const values=[
+times[i].replace('T',' '),
+fmt(w?.hourly?.wind_speed_10m?.[i]),
+fmt(w?.hourly?.wind_gusts_10m?.[i]),
+fmt(m?.hourly?.wave_height?.[lookup.get(times[i])])
+];
 
-      if (++p.age > 100 ||
-          p.x < 0 || p.x > width ||
-          p.y < 0 || p.y > height) {
-        p.x = Math.random() * width;
-        p.y = Math.random() * height;
-        p.age = 0;
-      }
-    }
-  }
+for(const v of values){
+const td=document.createElement('td');
+td.textContent=v;
+tr.appendChild(td);
+}
 
-  requestAnimationFrame(render);
+$('forecast').appendChild(tr);
+}
 
-  map.fitBounds([
-    [22.5, 47.5],
-    [30.5, 59.5]
-  ]);
+const start=Math.max(0,
+(m?.hourly?.time||[]).findIndex(t=>t>=now)
+);
 
-})();
+const vals=(m?.hourly?.sea_level_height_msl||[])
+.slice(start,start+25);
+
+if(vals.length>1&&vals.every(Number.isFinite)){
+const lo=Math.min(...vals);
+const hi=Math.max(...vals);
+
+$('tide').textContent=
+'نطاق مستوى البحر خلال 24 ساعة: '+
+fmt(lo,'م')+' إلى '+fmt(hi,'م');
+
+ctx.strokeStyle='#65e2dd';
+ctx.lineWidth=3;
+ctx.beginPath();
+
+vals.forEach((v,i)=>{
+const x=10+i*580/(vals.length-1);
+const y=135-(v-lo)/(hi-lo||1)*120;
+i?ctx.lineTo(x,y):ctx.moveTo(x,y);
+});
+
+ctx.stroke();
+
+}else{
+$('tide').textContent='بيانات مستوى البحر غير متوفرة';
+}
+
+$('status').textContent=
+(w||m?'آخر جلب: '+new Date().toLocaleTimeString('ar-AE'):
+'تعذر جلب البيانات')+
+(!m?' • البيانات البحرية غير متاحة':'')+
+(!w?' • الرياح غير متاحة':'');
+
+}
+
+function setLayer(v){
+layer=v;
+$('windBtn').classList.toggle('active',v==='wind');
+$('waveBtn').classList.toggle('active',v==='wave');
+
+$('legend').innerHTML=v==='wind'
+?'<span>0</span><span>10</span><span>20</span><span>30+ kt</span>'
+:'<span>0</span><span>0.67</span><span>1.33</span><span>2+ m</span>';
+
+refreshField();
+}
+
+async function refreshField(){
+const n=++requestId;
+const currentLayer=layer;
+
+samples=[];
+field=[];
+paintKey='';
+cc.clearRect(0,0,W,H);
+wc.clearRect(0,0,W,H);
+
+$('gridStatus').textContent='جاري تحميل طبقة التوقعات...';
+
+const pts=[];
+
+for(let y=22;y<=31;y+=1.5){
+for(let x=47;x<=60;x+=1.5){
+pts.push([y,x]);
+}
+}
+
+const endpoint=currentLayer==='wind'
+?'https://api.open-meteo.com/v1/forecast'
+:'https://marine-api.open-meteo.com/v1/marine';
+
+const vars=currentLayer==='wind'
+?'wind_speed_10m,wind_direction_10m'
+:'wave_height,wave_direction';
+
+try{
+const batches=[];
+
+for(let i=0;i<pts.length;i+=20){
+batches.push(pts.slice(i,i+20));
+}
+
+const results=await Promise.allSettled(
+batches.map(async batch=>{
+const r=await get(endpoint+
+'?latitude='+batch.map(p=>p[0]).join(',')+
+'&longitude='+batch.map(p=>p[1]).join(',')+
+'&hourly='+vars+
+'&forecast_days=4&timezone=GMT'+
+(currentLayer==='wind'?'&wind_speed_unit=kn':''));
+
+return (Array.isArray(r)?r:[r]).map((a,i)=>({
+p:batch[i],h:a.hourly
+}));
+})
+);
+
+if(n!==requestId)return;
+
+samples=results
+.filter(r=>r.status==='fulfilled')
+.flatMap(r=>r.value)
+.filter(s=>s.p&&s.h?.time);
+
+revision++;
+paintKey='';
+
+$('gridStatus').textContent=samples.length
+?'عينات نموذجية متاحة: '+samples.length+' من '+pts.length
+:'تعذر تحميل طبقة التوقعات';
+
+}catch{
+if(n===requestId){
+$('gridStatus').textContent='تعذر تحميل الطبقة، حاول التحديث';
+}
+}
+}
+
+function blend(v){
+const stops=[
+[67,141,255],
+[54,217,197],
+[101,220,87],
+[255,155,66]
+];
+
+const n=Math.max(0,Math.min(2.999,v/10));
+const i=Math.floor(n),f=n-i;
+
+return stops[i].map((c,j)=>
+Math.round(c+(stops[i+1][j]-c)*f));
+}
+
+function vector(x,y){
+let u=0,v=0,speed=0,total=0,nearest=Infinity;
+
+for(const s of field){
+const d=(x-s.x)**2+(y-s.y)**2;
+nearest=Math.min(nearest,d);
+
+const k=1/(100+d);
+
+u+=s.u*k;
+v+=s.v*k;
+speed+=s.speed*k;
+total+=k;
+}
+
+if(!total||nearest>coverage**2)return null;
+
+return [u/total,v/total,speed/total];
+}
+
+let coverage=100;
+const buffer=document.createElement('canvas');
+
+function rebuild(){
+const stamp=new Date(
+Date.now()+Number($('hour').value)*3600000
+).toISOString().slice(0,13)+':00';
+
+const center=map.getCenter();
+
+const key=[
+stamp,layer,revision,center.lat,center.lng,
+map.getZoom(),W,H
+].join('|');
+
+if(key===paintKey)return;
+paintKey=key;
+
+field=[];
+
+const p1=map.latLngToContainerPoint([25,53]);
+const p2=map.latLngToContainerPoint([25,55]);
+
+coverage=Math.max(25,Math.abs(p2.x-p1.x)*1.3);
+
+for(const s of samples){
+const i=s.h.time.indexOf(stamp);
+if(i<0)continue;
+
+const speed=layer==='wind'
+?s.h.wind_speed_10m?.[i]
+:s.h.wave_height?.[i];
+
+const d=layer==='wind'
+?s.h.wind_direction_10m?.[i]
+:s.h.wave_direction?.[i];
+
+if(!Number.isFinite(speed)||!Number.isFinite(d))continue;
+
+const p=map.latLngToContainerPoint(s.p);
+const r=d*Math.PI/180;
+
+field.push({
+x:p.x,y:p.y,speed,
+u:-Math.sin(r)*speed,
+v:Math.cos(r)*speed
+});
+}
+
+cc.clearRect(0,0,W,H);
+
+if(!field.length||!W||!H){
+for(const st of stations){
+st.marker.setIcon(L.divIcon({
+className:'station',html:'—',
+iconSize:[24,20]
+}));
+}
+return;
+}
+
+buffer.width=Math.max(1,Math.ceil(W/7));
+buffer.height=Math.max(1,Math.ceil(H/7));
+
+const bc=buffer.getContext('2d');
+const im=bc.createImageData(buffer.width,buffer.height);
+
+for(let y=0;y<buffer.height;y++){
+for(let x=0;x<buffer.width;x++){
+const v=vector(x*W/buffer.width,y*H/buffer.height);
+if(!v)continue;
+
+const c=blend(layer==='wind'?v[2]:v[2]*15);
+const i=(y*buffer.width+x)*4;
+
+im.data[i]=c[0];
+im.data[i+1]=c[1];
+im.data[i+2]=c[2];
+im.data[i+3]=130;
+}
+}
+
+bc.putImageData(im,0,0);
+cc.imageSmoothingEnabled=true;
+cc.drawImage(buffer,0,0,W,H);
+
+const occupied=[];
+
+for(const st of stations){
+const p=map.latLngToContainerPoint(st.xy);
+const v=vector(p.x,p.y);
+
+const overlap=occupied.some(q=>
+Math.hypot(q.x-p.x,q.y-p.y)<55);
+
+const label=overlap?'•':v
+?'~'+v[2].toFixed(layer==='wind'?0:1)
+:'—';
+
+st.marker.setIcon(L.divIcon({
+className:'station',
+html:label,
+iconSize:[overlap?15:36,22],
+iconAnchor:[overlap?7:18,11]
+}));
+
+if(!overlap)occupied.push(p);
+}
+
+}
+
+function render(t){
+requestAnimationFrame(render);
+
+if(t-lastFrame<40)return;
+lastFrame=t;
+
+if(!W||!H)return;
+
+rebuild();
+
+wc.clearRect(0,0,W,H);
+
+if(!field.length)return;
+
+while(particles.length<200){
+particles.push({
+x:Math.random()*W,
+y:Math.random()*H,
+age:Math.random()*100
+});
+}
+
+wc.strokeStyle='rgba(255,255,255,0.9)';
+wc.lineWidth=1.4;
+wc.lineCap='round';
+
+for(const p of particles){
+const v=vector(p.x,p.y);
+const mag=v?Math.hypot(v[0],v[1]):0;
+
+if(v&&mag>0.05){
+const dx=v[0]/mag,dy=v[1]/mag;
+
+wc.beginPath();
+wc.moveTo(p.x-dx*19,p.y-dy*19);
+wc.lineTo(p.x,p.y);
+wc.stroke();
+
+const step=layer==='wind'
+?Math.min(4,mag*.18)
+:Math.min(3,mag*1.2);
+
+p.x+=dx*step;
+p.y+=dy*step;
+}
+
+if(++p.age>100||!v||
+p.x<0||p.y<0||p.x>W||p.y>H){
+p.x=Math.random()*W;
+p.y=Math.random()*H;
+p.age=0;
+}
+}
+}
+
+$('hour').oninput=()=>{
+const h=Number($('hour').value);
+
+$('hourLabel').textContent=h===0?'الآن':
+new Date(Date.now()+h*3600000)
+.toLocaleString('ar-AE',{
+weekday:'short',hour:'2-digit',minute:'2-digit'
+});
+
+paintKey='';
+};
+
+function play(){
+if(timer){
+clearInterval(timer);
+timer=null;
+$('playBtn').textContent='▶ تشغيل التوقعات';
+return;
+}
+
+$('playBtn').textContent='Ⅱ إيقاف';
+
+timer=setInterval(()=>{
+$('hour').value=(Number($('hour').value)+3)%51;
+$('hour').oninput();
+},1200);
+}
+
+function expand(){
+const e=$('mapsection');
+e.classList.toggle('expanded');
+
+$('expandBtn').textContent=
+e.classList.contains('expanded')
+?'إغلاق ملء الشاشة':'⛶ ملء الشاشة';
+
+setTimeout(()=>{
+map.invalidateSize();
+resize();
+},150);
+}
+
+function showTide(){
+if($('mapsection').classList.contains('expanded'))expand();
+$('tideSection').scrollIntoView({behavior:'smooth'});
+}
+
+function readFavorites(){
+try{
+return JSON.parse(localStorage.getItem('nokhatha-favs')||'[]');
+}catch{return []}
+}
+
+function saveFavorite(){
+const a=readFavorites();
+
+if(a.some(p=>Math.abs(p.lat-lat)<.001&&
+Math.abs(p.lon-lon)<.001)){
+alert('الموقع محفوظ مسبقاً');
+return;
+}
+
+a.push({lat,lon,name:$('placeName').textContent});
+
+try{
+localStorage.setItem('nokhatha-favs',JSON.stringify(a));
+alert('تم حفظ الموقع');
+}catch{
+alert('تعذر حفظ الموقع');
+}
+}
+
+function favorites(){
+const a=readFavorites();
+
+if(!a.length){
+alert('لا توجد مواقع محفوظة');
+return;
+}
+
+const v=prompt(
+a.map((p,i)=>(i+1)+' - '+p.name).join('\n')
++'\nاختر رقم الموقع'
+);
+
+const p=a[Number(v)-1];
+
+if(p){
+lat=p.lat;
+lon=p.lon;
+nameId++;
+$('placeName').textContent=p.name;
+$('places').selectedIndex=-1;
+map.setView([lat,lon],8);
+load();
+}
+}
+
+requestAnimationFrame(render);
+
+load();
+locate();
+refreshField();
+
+document.addEventListener('visibilitychange',()=>{
+if(!document.hidden){
+load();
+refreshField();
+}
+});
+
+setInterval(()=>{
+if(!document.hidden){
+load();
+refreshField();
+}
+},900000);
+
+// إزالة تسجيل التخزين القديم لتسهيل وصول التحديثات
+if('serviceWorker' in navigator){
+navigator.serviceWorker.getRegistrations()
+.then(regs=>{
+for(const r of regs){
+if(r.scope.startsWith(
+new URL('./',location.href).href
+))r.unregister();
+}
+}).catch(()=>{});
+}
+
 </script>
+</body>
+</html>
